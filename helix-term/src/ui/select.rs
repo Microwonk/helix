@@ -13,9 +13,12 @@ use super::{menu::Item, Menu, PromptEvent, Text};
 pub struct Select<T: Item> {
     message: Text,
     options: Menu<T>,
+    id: &'static str,
 }
 
 impl<T: Item> Select<T> {
+    pub const ID: &'static str = "select";
+
     pub fn new<M, I, F>(message: M, options: I, data: T::Data, callback: F) -> Self
     where
         M: Into<Cow<'static, str>>,
@@ -31,14 +34,22 @@ impl<T: Item> Select<T> {
             let option = &option.unwrap();
             callback(editor, option, event)
         })
-        .auto_close(true);
+        .auto_close(true)
+        .with_layer_id(Self::ID);
         // Select the first option by default.
         menu.move_down();
 
         Self {
             message,
             options: menu,
+            id: Self::ID,
         }
+    }
+
+    pub fn with_id(mut self, id: &'static str) -> Self {
+        self.id = id;
+        self.options.set_layer_id(id);
+        self
     }
 }
 
@@ -76,8 +87,10 @@ impl<T: Item> Component for Select<T> {
             .required_size((max_width, area.height))
             .unwrap();
         // + 2 for borders and another + 2 for horizontal padding
-        let width = message_width + 4;
-        let height = message_height + 2 + menu_height;
+        let width = (message_width + 4).min(area.width);
+        // Truncate the message if it overflows the screen
+        let message_box_height = (message_height + 2).min(area.height.saturating_sub(menu_height));
+        let height = message_box_height + menu_height;
         let area = Rect {
             x: (area.width / 2) - width / 2,
             y: (area.height / 2) - height / 2,
@@ -88,7 +101,7 @@ impl<T: Item> Component for Select<T> {
         // Message
         let background = cx.editor.theme.get("ui.background");
         let text = cx.editor.theme.get("ui.text");
-        let message_box = area.with_height(message_height + 2);
+        let message_box = area.with_height(message_box_height);
         surface.clear_with(message_box, background.patch(text));
         BLOCK.render(message_box, surface);
         // Add horizontal padding so the message isn't too close to the border.
@@ -96,7 +109,11 @@ impl<T: Item> Component for Select<T> {
         self.message.render(message_area, surface, cx);
 
         // Options menu
-        let menu_area = area.clip_top(message_height + 2);
+        let menu_area = area.clip_top(message_box_height);
         self.options.render(menu_area, surface, cx);
+    }
+
+    fn id(&self) -> Option<&'static str> {
+        Some(self.id)
     }
 }
